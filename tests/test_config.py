@@ -188,6 +188,24 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("key_b64", reply["crypto"])
 
 
+
+    def test_ctl_path_too_long_is_setup_error(self) -> None:
+        long_home = self.home / ("x" * 120)
+        session_dir = long_home / "state" / "asksoul" / "sessions" / ("y" * 16)
+        with ask_env(XDG_STATE_HOME=str(long_home / "state")):
+            with self.assertRaises(MOD.SetupError) as ctx:
+                MOD.check_ctl_path(session_dir)
+        message = str(ctx.exception)
+        self.assertIn("too long", message)
+        self.assertIn("XDG_STATE_HOME", message)
+
+    def test_reply_note_is_protocol_only(self) -> None:
+        note = MOD.reply_note("anyone")
+        self.assertNotIn("decides what to do", note)
+        self.assertIn("Dial host:port", note)
+        self.assertIn("relayed", note)
+
+
 class InitTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

@@ -57,7 +57,7 @@ EXIT_WAIT = 8
 EXIT_ACKED = 9
 DELIVERY_WAIT_SEC = 60  # longest a call waits for its line's delivery outcome
 BAD_MAC_ABORT_AFTER = 3
-VERSION = "2026.10.23.5"
+VERSION = "2026.12.14.1"
 
 ALG = "hmac-sha256-v1"
 DEFAULT_SOURCE = "asksoul"
@@ -95,6 +95,28 @@ SESSION_DIR_MODE = 0o700
 SESSION_FILE_MODE = 0o600
 META_NAME = "meta.json"
 CTL_NAME = "ctl.sock"
+# sockaddr_un.sun_path is fixed-size. macOS is 104 bytes including the NUL;
+# Linux is usually 108. Stay under the shorter of those so a long HOME /
+# XDG_STATE_HOME fails with a clear setup error instead of a silent daemon death.
+AF_UNIX_PATH_MAX = 103
+
+
+def ctl_path(session_dir: Path) -> Path:
+    return session_dir / CTL_NAME
+
+
+def check_ctl_path(session_dir: Path) -> Path:
+    """Raise SetupError if the control socket path cannot fit in AF_UNIX."""
+    path = ctl_path(session_dir)
+    encoded = str(path).encode("utf-8")
+    if len(encoded) > AF_UNIX_PATH_MAX:
+        raise SetupError(
+            f"control socket path is too long ({len(encoded)} bytes; "
+            f"max {AF_UNIX_PATH_MAX}): {path}. "
+            "Set XDG_STATE_HOME (or HOME) to a shorter directory, then retry."
+        )
+    return path
+
 LOG_NAME = "log"
 # Internal, spawn_daemon -> daemon_entry only; never in HELP.
 DAEMON_FD_ENV = "ASKSOUL_DAEMON_FD"
@@ -947,8 +969,7 @@ def reply_note(who: str = DEFAULT_WHO) -> str:
         "carrying the same host, port and key: that is the caller's next "
         "line in this same session, dial in as usual. Webhooks with the same "
         "session_id belong to one thread. Every webhook carries a reply "
-        "channel. The receiver decides what to do with the message: answer "
-        "it, hand it to another bot, or ask back; a hand-off may be "
+        "channel. A hand-off may be "
         "confirmed with relayed. Bot-side helper: `asksoul-talk` on PATH "
         "(--from NAME; the main bot name defaults to the configured "
         "bot_name), subcommands send, relayed, close, ask: one-shot send "
@@ -1557,7 +1578,7 @@ def format_age(seconds: float) -> str:
 
 def connect_ctl(session_dir: Path, wait: float = 0.0) -> Optional[socket.socket]:
     """Connect to the session's control socket, retrying for wait seconds."""
-    path = session_dir / CTL_NAME
+    path = ctl_path(session_dir)
     deadline = time.monotonic() + max(0.0, wait)
     while True:
         conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -1630,7 +1651,7 @@ def read_json_line(conn: socket.socket, timeout: float) -> Optional[dict[str, An
 
 def bind_ctl(session_dir: Path) -> socket.socket:
     """The AF_UNIX stream socket the daemon serves clients on (mode 0600)."""
-    path = session_dir / CTL_NAME
+    path = check_ctl_path(session_dir)
     try:
         os.unlink(path)
     except OSError:
@@ -1642,9 +1663,12 @@ def bind_ctl(session_dir: Path) -> socket.socket:
         sock.bind(str(path))
         os.chmod(path, SESSION_FILE_MODE)
         sock.listen(8)
-    except OSError:
+    except OSError as exc:
         sock.close()
-        raise
+        # Surface the platform error (including "AF_UNIX path too long") as a
+        # setup failure with the path, instead of letting the daemon die and
+        # the next call report only "no open session".
+        raise SetupError(f"cannot bind control socket {path}: {exc}") from exc
     return sock
 
 
@@ -3031,6 +3055,12 @@ def open_session_now(
         # The id is ours for this run; the caller continues with -s.
         eprint(f"session {session_id} (continue with -s {session_id})")
 
+    try:
+        check_ctl_path(session_dir)
+    except SetupError as exc:
+        eprint(str(exc))
+        return EXIT_SETUP
+
     listener: Optional[socket.socket] = None
     key: Optional[bytes] = None
     try:
@@ -3115,6 +3145,17 @@ def open_session_now(
         except OSError:
             pass
         listener = None
+        # Wait for the control socket so a daemon that dies on startup
+        # (for example a path that is too long) returns exit 4 here with
+        # a clear message, not a later "no open session".
+        if connect_session(session_dir, session_id, DAEMON_ATTACH_GRACE) is None:
+            log_path = session_dir / LOG_NAME
+            hint = f"; see {log_path}" if log_path.is_file() else ""
+            eprint(
+                "background session failed to start"
+                f"{hint}; control socket never came up"
+            )
+            return EXIT_SETUP
         return EXIT_OK
     finally:
         if listener is not None:
