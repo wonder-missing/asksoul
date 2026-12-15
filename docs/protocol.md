@@ -133,6 +133,10 @@ inbound newlines; `asksoul-talk` appends the trailing newline on outbound
 2. The bot dials back with the webhook's triple and sends `ack` first.
 3. It sends `msg` (an answer), optionally `relayed` (hand-off), or continues
    with another `ask` turn.
+   A hand-off means the main bot gives this session's dial-back triple,
+   `session_id` and the caller's words to a teammate bot, which then dials
+   back and talks to the caller itself; `relayed` is the receipt for that
+   hand-off.
 4. The caller may send more lines with `-s ID`. If no bot is connected, the
    session re-POSTs a webhook for the same `session_id` and the bot dials in
    again.

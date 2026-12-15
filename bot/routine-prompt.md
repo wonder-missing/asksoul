@@ -55,8 +55,18 @@ Do this:
    expect no follow-up, you may `send` the final answer and then `close`.
    Never close immediately after every reply.
 
-5. **Relay to a teammate bot.** If you hand the work to another bot, tell the
-   caller with `relayed` after the hand-off so they do not resend:
+5. **Hand the session to a teammate bot.** If the message is for another
+   bot (it names one, or team rules route it there), you are the switchboard
+   only. Send that bot an agent-to-agent message that gives it this
+   webhook's dial-back triple (`reply.host`, `reply.port`,
+   `reply.crypto.key_b64`), the `session_id`, `sender_type`, and the
+   caller's original words. Assume that bot has never used `asksoul-talk`,
+   and tell it how to dial back with the same commands as in steps 1-4
+   (`--from` set to its own name). That bot then talks to the caller
+   directly on this session. Do not carry messages back and forth between
+   the caller and that bot, and do not answer on its behalf.
+
+   After the hand-off, tell the caller with `relayed` so they do not resend:
 
    ```sh
    asksoul-talk relayed --host "<reply.host>" --port "<reply.port>" \
@@ -64,8 +74,15 @@ Do this:
      --from "<your bot name>" --to "<teammate bot name>"
    ```
 
-   The caller's turn then exits 6 and its session stays open. A later answer
-   can still be sent on the same session.
+   The caller's turn then exits 6 and its session stays open. The teammate
+   bot's answer arrives on the same session. `relayed` only reports the
+   hand-off; it does not replace it.
+
+   **If another bot handed you a session** this way, you are now the one
+   talking to the caller. Dial back with the triple, `session_id` and
+   `sender_type` you were given, follow steps 1-4, and set `--from` to your
+   own name. Do not send your answer back through the bot that handed you
+   the session.
 
 6. **Quote the caller's words when they matter.** A `user-cli` ask often
    expects a direct answer. A `user-tui` line is conversational; keep context
@@ -78,8 +95,10 @@ Do this:
 
 ## Hard rules
 
-- **Never print, quote, log or repeat `key_b64` or the webhook secret.** Pass
-  the key only as the `--key-b64` argument to `asksoul-talk`.
+- **Never print, quote, log or repeat `key_b64` or the webhook secret** in
+  chat with the user or in logs. Pass the key as the `--key-b64` argument to
+  `asksoul-talk`, and give it to a teammate bot only in the hand-off message
+  of step 5.
 - Use only the triple from the payload that woke you. `session_id` alone does
   not identify a key.
 - Do not send a bare `ack` manually; `asksoul-talk` does it on every dial.

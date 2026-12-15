@@ -73,8 +73,9 @@ dir).
   asksoul-talk status --host HOST --port PORT --key-b64 KEY \\
     --session ID --body accepted
 
-  # after delivering a relay to another bot (receipt; the CLI's turn exits 6,
-  # the session stays up, no resend):
+  # hand-off receipt, after giving this session's dial-back triple and the
+  # caller's words to another bot, which then talks to the caller itself
+  # (the CLI's turn exits 6, the session stays up, no resend):
   asksoul-talk relayed --host HOST --port PORT --key-b64 KEY \\
     --session ID --to 'BOTNAME'
 
@@ -920,7 +921,9 @@ def main() -> int:
             "exit 0 sent, 7 the CLI closed, 1 failed, 4 queued in outbox):\n"
             "  asksoul-talk send --host H --port P --key-b64 K "
             "--session ID --kind msg --body 'TEXT'\n"
-            "Relay done (after delivering to another bot):\n"
+            "Hand-off receipt (after giving this session's dial-back triple\n"
+            "and the caller's words to another bot, which then talks to the\n"
+            "caller itself):\n"
             "  asksoul-talk relayed --host H --port P --key-b64 K "
             "--session ID --to NAME\n"
             "Outbox: msg/relayed that cannot reach the CLI are stored locally per\n"
